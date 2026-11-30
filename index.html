@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ศัพท์วัยรุ่น Quiz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="questions.js"></script>
+<style>
+:root{
+  --bg1:#2a1257; --bg2:#4b1f8f; --card:#ffffff; --ink:#1d1235; --muted:#6b6185;
+  --c0:#e5484d; --c1:#2f7de1; --c2:#e0a100; --c3:#23a55a;
+  --ok:#23a55a; --bad:#e5484d;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:Prompt,system-ui,sans-serif;color:#fff;background:linear-gradient(160deg,var(--bg1),var(--bg2));background-attachment:fixed;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
+button{font-family:inherit;cursor:pointer;border:0}
+input,select{font-family:inherit}
+#app{min-height:100vh;display:flex;flex-direction:column}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;text-align:center;gap:16px}
+.logo{font-weight:800;font-size:clamp(34px,7vw,64px);letter-spacing:.5px;line-height:1.1}
+.logo small{display:block;font-size:.35em;font-weight:400;opacity:.8;margin-top:6px}
+.panel{background:var(--card);color:var(--ink);border-radius:14px;padding:22px;width:min(420px,100%);box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:12px}
+.panel input{font-size:20px;padding:12px 14px;border:2px solid #d9d3e6;border-radius:8px;text-align:center;font-weight:600;width:100%}
+.panel input:focus{outline:none;border-color:var(--bg2)}
+.btn{font-size:18px;font-weight:600;padding:13px 18px;border-radius:8px;background:#2b2140;color:#fff;box-shadow:0 4px 0 rgba(0,0,0,.35);transition:transform .05s}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35)}
+.btn.primary{background:var(--c3)}
+.btn.alt{background:var(--c1)}
+.btn.ghost{background:transparent;color:var(--muted);box-shadow:none;font-size:15px}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.row label{font-size:15px;color:var(--muted)}
+.row select{font-size:16px;padding:6px 8px;border-radius:6px;border:2px solid #d9d3e6}
+.err{color:var(--bad);font-size:15px;min-height:1.2em}
+.note{font-size:13px;opacity:.75;max-width:520px}
+
+/* host topbar */
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;gap:12px}
+.pill{background:rgba(255,255,255,.15);border-radius:999px;padding:6px 14px;font-weight:600;font-size:15px}
+
+/* lobby */
+.lobby-head{display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:center;background:#fff;color:var(--ink);border-radius:14px;padding:18px 26px}
+.pin-label{font-size:16px;color:var(--muted)}
+.pin{font-size:clamp(44px,9vw,84px);font-weight:800;letter-spacing:6px;line-height:1}
+.url{font-size:14px;color:var(--muted);word-break:break-all;max-width:360px}
+#qr{background:#fff;padding:6px;border-radius:6px}
+#qr img,#qr canvas{display:block;width:150px;height:150px}
+.names{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:900px}
+.name{background:rgba(255,255,255,.95);color:var(--ink);font-weight:600;padding:8px 16px;border-radius:8px;font-size:18px;animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+
+/* question */
+.qwrap{flex:1;display:flex;flex-direction:column;padding:0 16px 16px;gap:14px}
+.qtext{background:#fff;color:var(--ink);font-weight:800;font-size:clamp(22px,4vw,42px);text-align:center;padding:20px 18px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.mid{flex:1;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:120px}
+.timer{width:96px;height:96px;border-radius:50%;background:#2b2140;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;flex:none}
+.timer.low{background:var(--bad);animation:pulse .5s infinite alternate}
+@keyframes pulse{to{transform:scale(1.08)}}
+.count{text-align:center;font-weight:600;flex:none;min-width:96px}
+.count b{display:block;font-size:40px;line-height:1}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{display:flex;align-items:center;gap:14px;padding:18px 18px;border-radius:10px;color:#fff;font-size:clamp(17px,2.4vw,28px);font-weight:600;text-align:left;min-height:84px;box-shadow:0 5px 0 rgba(0,0,0,.25);transition:opacity .3s, transform .2s}
+.tile svg{width:38px;height:38px;flex:none}
+.tile.c0{background:var(--c0)}.tile.c1{background:var(--c1)}.tile.c2{background:var(--c2)}.tile.c3{background:var(--c3)}
+.tile.dim{opacity:.28}
+.tile .mark{margin-left:auto;font-size:30px}
+button.tile:active{transform:scale(.98)}
+.bar-big{height:10px;background:rgba(255,255,255,.2);border-radius:5px;overflow:hidden;width:min(600px,90%)}
+.bar-big i{display:block;height:100%;background:#fff;width:100%;transition:width linear}
+.ready-q{font-size:clamp(26px,5vw,52px);font-weight:800;max-width:1000px}
+
+/* reveal chart */
+.chart{display:flex;align-items:flex-end;justify-content:center;gap:18px;height:clamp(120px,24vh,230px)}
+.col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;width:70px;height:100%}
+.col .b{width:100%;border-radius:6px 6px 0 0;min-height:6px;transition:height .6s ease-out}
+.col span{font-weight:800;font-size:22px}
+
+/* scoreboard */
+.board{width:min(720px,100%);display:flex;flex-direction:column;gap:10px}
+.bitem{display:flex;justify-content:space-between;align-items:center;background:#fff;color:var(--ink);padding:14px 20px;border-radius:10px;font-size:22px;font-weight:600;animation:pop .3s ease-out both}
+.bitem b{font-weight:800}
+.h1{font-size:clamp(28px,5vw,48px);font-weight:800}
+
+/* podium */
+.podium{display:flex;align-items:flex-end;justify-content:center;gap:12px;margin-top:10px}
+.pod{width:min(200px,28vw);display:flex;flex-direction:column;align-items:center;gap:8px}
+.pod .nm{font-weight:800;font-size:clamp(16px,2.6vw,26px);word-break:break-word}
+.pod .blk{width:100%;border-radius:10px 10px 0 0;background:#fff;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:12px;font-weight:800;font-size:clamp(28px,5vw,48px);animation:rise .8s ease-out both}
+.pod .blk small{font-size:15px;font-weight:600;color:var(--muted)}
+@keyframes rise{from{transform:scaleY(0);transform-origin:bottom}to{transform:scaleY(1);transform-origin:bottom}}
+
+/* player phone */
+.pgrid{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px}
+.pgrid .tile{flex-direction:column;justify-content:center;text-align:center;font-size:17px;gap:10px;min-height:0}
+.pgrid .tile svg{width:54px;height:54px}
+.pbar{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;font-weight:600;background:rgba(0,0,0,.2)}
+.big-ic{font-size:76px;line-height:1}
+.res-ok{background:var(--ok)}.res-bad{background:var(--bad)}
+.gain{background:rgba(0,0,0,.25);border-radius:8px;padding:8px 18px;font-size:26px;font-weight:800}
+.spin{width:44px;height:44px;border:5px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+@media (max-width:700px){
+  .grid{grid-template-columns:1fr}
+  .tile{min-height:60px;padding:12px 14px}
+  .timer{width:70px;height:70px;font-size:30px}
+  .count b{font-size:30px}
+  .col{width:50px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ===================== helpers ===================== */
+const $app = document.getElementById('app');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SHAPES = [
+  '<svg viewBox="0 0 40 40"><path d="M20 4 37 34H3z" fill="#fff"/></svg>',
+  '<svg viewBox="0 0 40 40"><path d="M20 2 38 20 20 38 2 20z" fill="#fff"/></svg>',
+  '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#fff"/></svg>',
+  '<svg viewBox="0 0 40 40"><rect x="4" y="4" width="32" height="32" rx="3" fill="#fff"/></svg>'
+];
+const PEER_PREFIX = 'slangquiz-th-';
+const READY_MS = 3500;
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;}
+function pointsFor(ms, limitSec, streak){
+  const base = Math.round(1000 * (1 - Math.min(ms, limitSec*1000) / (limitSec*1000) / 2));
+  const bonus = Math.min(Math.max(streak-1,0),5) * 100;
+  return {base, bonus, total: base + bonus};
+}
+// ทำ "ชุดคำถาม" โดยสลับลำดับคำตอบด้วย เพื่อไม่ให้จำตำแหน่งได้
+function buildDeck(count, shuffleQ){
+  let qs = shuffleQ ? shuffle(QUESTIONS) : QUESTIONS.slice();
+  qs = qs.slice(0, count);
+  return qs.map(q => {
+    const order = shuffleQ ? shuffle([0,1,2,3]) : [0,1,2,3];
+    return { q:q.q, a: order.map(i=>q.a[i]), c: order.indexOf(q.c), t:q.t };
+  });
+}
+/* --- เสียงสั้นๆ (WebAudio) --- */
+let actx=null;
+function beep(freq=660, dur=0.12, type='sine', vol=0.15){
+  try{
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    const o=actx.createOscillator(), g=actx.createGain();
+    o.type=type;o.frequency.value=freq;g.gain.value=vol;
+    o.connect(g);g.connect(actx.destination);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime+dur);
+    o.start();o.stop(actx.currentTime+dur);
+  }catch(e){}
+}
+const sfx = {
+  tick(){beep(880,.06,'square',.05)},
+  good(){beep(660,.12);setTimeout(()=>beep(990,.18),110)},
+  bad(){beep(220,.25,'sawtooth',.08)},
+  join(){beep(520,.08,'triangle',.12)},
+  fanfare(){[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.22,'triangle',.15),i*160))}
+};
+
+/* ===================== home ===================== */
+function home(msg=''){
+  stopAll();
+  const pin = new URLSearchParams(location.search).get('pin') || '';
+  if (pin && !msg) return playerJoin(pin);
+  $app.innerHTML = `
+  <div class="center">
+    <div class="logo">ศัพท์วัยรุ่น Quiz<small>${QUESTIONS.length} คำ · ตอบไว ได้คะแนนเยอะ</small></div>
+    <div class="panel">
+      <button class="btn primary" id="bHost">สร้างห้องเกม (จอโฮสต์)</button>
+      <button class="btn alt" id="bJoin">เข้าร่วมด้วย PIN</button>
+      <button class="btn" id="bSolo">ฝึกเล่นคนเดียว</button>
+      <div class="err">${esc(msg)}</div>
+    </div>
+    <div class="note">วิธีเล่น: เปิดหน้านี้บนจอใหญ่แล้วกด "สร้างห้องเกม" → ผู้เล่นใช้มือถือสแกน QR หรือกรอก PIN → โฮสต์กดเริ่ม</div>
+  </div>`;
+  bHost.onclick = hostSetup;
+  bJoin.onclick = () => playerJoin('');
+  bSolo.onclick = soloSetup;
+}
+
+let timers = [];
+function later(fn, ms){ const t=setTimeout(fn,ms); timers.push(t); return t; }
+function every(fn, ms){ const t=setInterval(fn,ms); timers.push(t); return t; }
+function clearTimers(){ timers.forEach(t=>{clearTimeout(t);clearInterval(t);}); timers=[]; }
+function stopAll(){ clearTimers(); }
+
+function optionsHTML(){
+  const n = QUESTIONS.length;
+  const counts = [5,10,15,20,n].filter((v,i,a)=>v<=n && a.indexOf(v)===i);
+  return `
+    <div class="row"><label>จำนวนข้อ</label><select id="oCount">${counts.map(c=>`<option value="${c}" ${c===Math.min(10,n)?'selected':''}>${c===n?'ทั้งหมด '+n:c} ข้อ</option>`).join('')}</select></div>
+    <div class="row"><label>เวลาต่อข้อ</label><select id="oTime">
+      <option value="0">ตามไฟล์ (20 วิ)</option><option value="10">10 วิ</option><option value="20">20 วิ</option><option value="30">30 วิ</option></select></div>
+    <div class="row"><label>สลับลำดับคำถาม/คำตอบ</label><select id="oShuf"><option value="1">สลับ</option><option value="0">ตามไฟล์</option></select></div>`;
+}
+function readOptions(){
+  const count = +oCount.value, time = +oTime.value, shuf = oShuf.value==='1';
+  const deck = buildDeck(count, shuf);
+  if (time) deck.forEach(q=>q.t=time);
+  return deck;
+}
+
+/* ===================== HOST ===================== */
+let H = null; // host state
+
+function hostSetup(){
+  $app.innerHTML = `
+  <div class="center">
+    <div class="logo">ตั้งค่าเกม</div>
+    <div class="panel">
+      ${optionsHTML()}
+      <button class="btn primary" id="bGo">สร้างห้อง</button>
+      <button class="btn ghost" id="bBack">ย้อนกลับ</button>
+      <div class="err" id="err"></div>
+    </div>
+  </div>`;
+  bBack.onclick = () => home();
+  bGo.onclick = () => { bGo.disabled = true; bGo.textContent='กำลังสร้างห้อง...'; hostCreate(readOptions()); };
+}
+
+function hostCreate(deck, tries=0){
+  if (typeof Peer === 'undefined'){ err.textContent='โหลดระบบเชื่อมต่อไม่ได้ (ต้องต่ออินเทอร์เน็ต)'; bGo.disabled=false; bGo.textContent='สร้างห้อง'; return; }
+  const pin = String(100000 + Math.floor(Math.random()*900000));
+  const peer = new Peer(PEER_PREFIX + pin);
+  peer.on('open', () => {
+    H = { peer, pin, deck, idx:-1, phase:'lobby', players:new Map(), qStart:0 };
+    peer.on('connection', hostOnConn);
+    hostLobby();
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id' && tries < 5){ peer.destroy(); return hostCreate(deck, tries+1); }
+    if (H && H.peer === peer) { console.warn(e); return; }
+    const el = document.getElementById('err');
+    if (el){ el.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + e.type; bGo.disabled=false; bGo.textContent='สร้างห้อง'; }
+  });
+  peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
+}
+
+function hostSend(p, msg){ try{ if (p.conn && p.conn.open) p.conn.send(msg); }catch(e){} }
+function hostBroadcast(msg){ H.players.forEach(p => hostSend(p, msg)); }
+
+function hostOnConn(conn){
+  conn.on('data', d => {
+    if (!d || !H) return;
+    if (d.t === 'join'){
+      const name = String(d.name||'').trim().slice(0,16);
+      if (!name) return conn.send({t:'err', msg:'กรุณาใส่ชื่อ'});
+      let p = H.players.get(name);
+      if (p && p.conn && p.conn.open && p.conn !== conn) return conn.send({t:'err', msg:'ชื่อนี้มีคนใช้แล้ว ลองชื่ออื่น'});
+      if (!p){ p = {name, score:0, streak:0, ans:null, correctN:0}; H.players.set(name, p); sfx.join(); }
+      p.conn = conn; conn._name = name;
+      conn.send({t:'welcome', name, score:p.score});
+      if (H.phase === 'ans'){ hostSendQuestion(p); }
+      if (H.phase === 'lobby') hostLobbyNames();
+      if (H.phase === 'end') hostSendEnd(p);
+    }
+    else if (d.t === 'ans'){
+      const p = H.players.get(conn._name);
+      if (!p || H.phase !== 'ans' || d.i !== H.idx || p.ans) return;
+      const c = +d.c; if (!(c>=0 && c<4)) return;
+      p.ans = { c, ms: Date.now() - H.qStart };
+      hostSend(p, {t:'locked'});
+      hostUpdateCount();
+    }
+  });
+  conn.on('close', () => { if (H && H.phase==='lobby') hostLobbyNames(); });
+}
+
+function hostLobby(){
+  H.phase = 'lobby';
+  const url = location.origin + location.pathname + '?pin=' + H.pin;
+  const isFile = location.protocol === 'file:';
+  $app.innerHTML = `
+  <div class="center" style="justify-content:flex-start;padding-top:28px">
+    <div class="lobby-head">
+      <div>
+        <div class="pin-label">PIN ของเกม</div>
+        <div class="pin">${H.pin}</div>
+        <div class="url">${isFile ? 'เปิดไฟล์จากเครื่อง: มือถือต้องเปิดเว็บเวอร์ชันออนไลน์แล้วกรอก PIN' : esc(url)}</div>
+      </div>
+      ${isFile ? '' : '<div id="qr"></div>'}
+    </div>
+    <div class="row" style="width:min(900px,100%);color:#fff">
+      <div class="pill" id="pc">ผู้เล่น 0 คน</div>
+      <div style="display:flex;gap:10px">
+        <button class="btn ghost" style="color:#fff" id="bCancel">ยกเลิก</button>
+        <button class="btn primary" id="bStart" disabled>เริ่มเกม</button>
+      </div>
+    </div>
+    <div class="names" id="names"><div class="note" style="font-size:18px">รอผู้เล่นเข้าร่วม...</div></div>
+  </div>`;
+  if (!isFile && typeof QRCode !== 'undefined'){
+    new QRCode(document.getElementById('qr'), {text:url, width:300, height:300, correctLevel:QRCode.CorrectLevel.M});
+  }
+  bCancel.onclick = () => { H.peer.destroy(); H=null; home(); };
+  bStart.onclick = hostNext;
+  hostLobbyNames();
+}
+function hostLobbyNames(){
+  const el = document.getElementById('names'); if (!el) return;
+  const list = [...H.players.values()];
+  pc.textContent = 'ผู้เล่น ' + list.length + ' คน';
+  bStart.disabled = list.length === 0;
+  if (!list.length) return;
+  el.innerHTML = list.map(p => `<div class="name" style="${p.conn&&p.conn.open?'':'opacity:.4'}">${esc(p.name)}</div>`).join('');
+}
+
+function hostTop(){
+  return `<div class="top"><div class="pill">${H.idx+1} / ${H.deck.length}</div><div class="pill">PIN ${H.pin}</div></div>`;
+}
+
+function hostNext(){
+  clearTimers();
+  H.idx++;
+  if (H.idx >= H.deck.length) return hostPodium();
+  const q = H.deck[H.idx];
+  H.phase = 'ready';
+  H.players.forEach(p => p.ans = null);
+  hostBroadcast({t:'ready', i:H.idx, n:H.deck.length});
+  $app.innerHTML = `${hostTop()}
+    <div class="center"><div class="pill">คำถามที่ ${H.idx+1}</div>
+    <div class="ready-q">${esc(q.q)}</div>
+    <div class="bar-big"><i id="rb"></i></div></div>`;
+  requestAnimationFrame(()=>{ rb.style.transitionDuration = READY_MS+'ms'; rb.style.width='0%'; });
+  later(hostAsk, READY_MS);
+}
+
+function hostSendQuestion(p){
+  const q = H.deck[H.idx];
+  const left = Math.max(0, q.t*1000 - (Date.now()-H.qStart));
+  hostSend(p, {t:'q', i:H.idx, n:H.deck.length, q:q.q, a:q.a, left, answered: !!p.ans});
+}
+
+function hostAsk(){
+  const q = H.deck[H.idx];
+  H.phase = 'ans'; H.qStart = Date.now();
+  H.players.forEach(p => hostSendQuestion(p));
+  $app.innerHTML = `${hostTop()}
+  <div class="qwrap">
+    <div class="qtext">${esc(q.q)}</div>
+    <div class="mid">
+      <div class="timer" id="tm">${q.t}</div>
+      <div></div>
+      <div class="count"><b id="cnt">0</b>ตอบแล้ว</div>
+    </div>
+    <div class="grid">${q.a.map((a,i)=>`<div class="tile c${i}">${SHAPES[i]}<span>${esc(a)}</span></div>`).join('')}</div>
+    <div style="text-align:right"><button class="btn ghost" style="color:#fff" id="bSkip">ข้ามเวลา ▸</button></div>
+  </div>`;
+  bSkip.onclick = hostReveal;
+  let lastSec = q.t;
+  every(() => {
+    const left = Math.ceil((q.t*1000 - (Date.now()-H.qStart))/1000);
+    if (left !== lastSec){ lastSec = left; if (left<=5 && left>0) sfx.tick(); }
+    tm.textContent = Math.max(left,0);
+    tm.classList.toggle('low', left<=5);
+    if (left <= 0) hostReveal();
+  }, 100);
+  hostUpdateCount();
+}
+function hostUpdateCount(){
+  const el = document.getElementById('cnt'); if (!el) return;
+  const online = [...H.players.values()].filter(p=>p.conn && p.conn.open);
+  const n = [...H.players.values()].filter(p=>p.ans).length;
+  el.textContent = n;
+  if (H.phase==='ans' && online.length && online.every(p=>p.ans)) later(hostReveal, 400);
+}
+
+function ranking(){
+  return [...H.players.values()].sort((a,b)=>b.score-a.score);
+}
+
+function hostReveal(){
+  if (H.phase !== 'ans') return;
+  clearTimers();
+  H.phase = 'reveal';
+  const q = H.deck[H.idx];
+  const counts = [0,0,0,0];
+  H.players.forEach(p => {
+    p.last = {correct:false, gained:0, bonus:0};
+    if (p.ans){
+      counts[p.ans.c]++;
+      if (p.ans.c === q.c){
+        p.streak++; p.correctN++;
+        const pts = pointsFor(p.ans.ms, q.t, p.streak);
+        p.score += pts.total; p.last = {correct:true, gained:pts.total, bonus:pts.bonus};
+        return;
+      }
+    }
+    p.streak = 0;
+  });
+  const rk = ranking();
+  rk.forEach((p,i) => hostSend(p, {t:'reveal', correct:p.last.correct, answered:!!p.ans, gained:p.last.gained, bonus:p.last.bonus,
+    streak:p.streak, score:p.score, rank:i+1, total:rk.length, right:q.a[q.c], rightIdx:q.c}));
+  sfx.good();
+  const max = Math.max(1, ...counts);
+  $app.innerHTML = `${hostTop()}
+  <div class="qwrap">
+    <div class="qtext">${esc(q.q)}</div>
+    <div class="mid">
+      <div style="flex:1;display:flex;justify-content:center">
+        <div class="chart">${counts.map((c,i)=>`<div class="col"><span>${c}${i===q.c?' ✓':''}</span><div class="b" style="background:var(--c${i});height:0" data-h="${Math.round(c/max*100)}"></div></div>`).join('')}</div>
+      </div>
+    </div>
+    <div class="grid">${q.a.map((a,i)=>`<div class="tile c${i} ${i===q.c?'':'dim'}">${SHAPES[i]}<span>${esc(a)}</span>${i===q.c?'<span class="mark">✓</span>':''}</div>`).join('')}</div>
+    <div style="text-align:right"><button class="btn primary" id="bNext">ถัดไป ▸</button></div>
+  </div>`;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelectorAll('.col .b').forEach(b=>b.style.height=b.dataset.h+'%')));
+  bNext.onclick = hostBoard;
+}
+
+function hostBoard(){
+  if (H.idx >= H.deck.length-1) return hostPodium();
+  H.phase = 'board';
+  const rk = ranking().slice(0,5);
+  $app.innerHTML = `${hostTop()}
+  <div class="center" style="justify-content:flex-start">
+    <div class="h1">อันดับคะแนน</div>
+    <div class="board">${rk.map((p,i)=>`<div class="bitem" style="animation-delay:${i*80}ms"><span>${i+1}. ${esc(p.name)}${p.streak>=2?' <small style="color:#e5484d">🔥'+p.streak+'</small>':''}</span><b>${p.score}</b></div>`).join('') || '<div class="note">ยังไม่มีผู้เล่น</div>'}</div>
+    <button class="btn primary" id="bNext">คำถามต่อไป ▸</button>
+  </div>`;
+  bNext.onclick = hostNext;
+}
+
+function hostSendEnd(p){
+  const rk = ranking();
+  hostSend(p, {t:'end', rank: rk.indexOf(p)+1, total: rk.length, score:p.score, correctN:p.correctN, n:H.deck.length});
+}
+function hostPodium(){
+  clearTimers();
+  H.phase = 'end';
+  const rk = ranking();
+  H.players.forEach(p => hostSendEnd(p));
+  sfx.fanfare();
+  const slot = (p, place, h) => p ? `<div class="pod"><div class="nm">${esc(p.name)}</div><div class="blk" style="height:${h}px;animation-delay:${(3-place)*400}ms">${place}<small>${p.score} คะแนน</small></div></div>` : `<div class="pod"></div>`;
+  $app.innerHTML = `
+  <div class="center">
+    <div class="h1">ผู้ชนะ</div>
+    <div class="podium">${slot(rk[1],2,170)}${slot(rk[0],1,240)}${slot(rk[2],3,120)}</div>
+    <div class="board" style="margin-top:10px">${rk.slice(3,10).map((p,i)=>`<div class="bitem" style="font-size:18px;padding:10px 18px"><span>${i+4}. ${esc(p.name)}</span><b>${p.score}</b></div>`).join('')}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+      <button class="btn primary" id="bAgain">เล่นอีกรอบ (ห้องเดิม)</button>
+      <button class="btn ghost" style="color:#fff" id="bHome">กลับหน้าแรก</button>
+    </div>
+  </div>`;
+  bAgain.onclick = () => {
+    const shuf = true;
+    H.deck = buildDeck(H.deck.length, shuf).map((q,i)=>({...q, t:H.deck[i] ? H.deck[i].t : q.t}));
+    H.idx = -1;
+    H.players.forEach(p => { p.score=0; p.streak=0; p.ans=null; p.correctN=0; });
+    hostBroadcast({t:'lobby'});
+    hostLobby();
+  };
+  bHome.onclick = () => { H.peer.destroy(); H=null; history.replaceState(null,'',location.pathname); home(); };
+}
+
+/* ===================== PLAYER ===================== */
+let P = null;
+
+function playerJoin(pin, msg=''){
+  stopAll();
+  const saved = (()=>{ try{ return localStorage.getItem('sq_name')||''; }catch(e){ return ''; } })();
+  $app.innerHTML = `
+  <div class="center">
+    <div class="logo">ศัพท์วัยรุ่น Quiz</div>
+    <div class="panel">
+      <input id="iPin" inputmode="numeric" maxlength="6" placeholder="PIN เกม" value="${esc(pin)}">
+      <input id="iName" maxlength="16" placeholder="ชื่อเล่นของคุณ" value="${esc(saved)}">
+      <button class="btn primary" id="bEnter">เข้าเกม</button>
+      <button class="btn ghost" id="bBack">ย้อนกลับ</button>
+      <div class="err" id="err">${esc(msg)}</div>
+    </div>
+  </div>`;
+  (pin ? iName : iPin).focus();
+  bBack.onclick = () => { if (P && P.peer) P.peer.destroy(); P=null; history.replaceState(null,'',location.pathname); home(); };
+  const go = () => {
+    const p = iPin.value.replace(/\D/g,''), n = iName.value.trim();
+    if (p.length !== 6) return err.textContent = 'PIN ต้องมี 6 หลัก';
+    if (!n) return err.textContent = 'กรุณาใส่ชื่อ';
+    try{ localStorage.setItem('sq_name', n); }catch(e){}
+    bEnter.disabled = true; bEnter.textContent = 'กำลังเชื่อมต่อ...'; err.textContent='';
+    playerConnect(p, n);
+  };
+  bEnter.onclick = go;
+  iName.onkeydown = iPin.onkeydown = e => { if (e.key==='Enter') go(); };
+}
+
+function playerConnect(pin, name){
+  if (typeof Peer === 'undefined') return playerJoin(pin, 'โหลดระบบเชื่อมต่อไม่ได้ (ต้องต่ออินเทอร์เน็ต)');
+  if (P && P.peer) P.peer.destroy();
+  P = { pin, name, score:0, peer:new Peer(), conn:null, joined:false };
+  const me = P;
+  const fail = m => { if (P!==me) return; if (me.joined) playerLost(); else { me.peer.destroy(); P=null; playerJoin(pin, m); } };
+  me.peer.on('open', () => {
+    const conn = me.peer.connect(PEER_PREFIX + pin, {reliable:true});
+    me.conn = conn;
+    const to = setTimeout(()=>{ if(!conn.open) fail('หาห้องไม่เจอ ตรวจ PIN อีกครั้ง'); }, 9000);
+    conn.on('open', () => { clearTimeout(to); conn.send({t:'join', name}); });
+    conn.on('data', d => playerOnData(d));
+    conn.on('close', () => fail('หลุดจากห้อง'));
+  });
+  me.peer.on('error', e => fail(e.type==='peer-unavailable' ? 'ไม่พบห้อง PIN นี้' : 'เชื่อมต่อไม่ได้: '+e.type));
+}
+
+function playerLost(){
+  clearTimers();
+  const {pin,name} = P;
+  $app.innerHTML = `<div class="center"><div class="big-ic">⚠</div><div class="h1" style="font-size:26px">การเชื่อมต่อหลุด</div>
+    <button class="btn primary" id="bRe">เชื่อมต่ออีกครั้ง</button><button class="btn ghost" style="color:#fff" id="bHome">ออก</button></div>`;
+  bRe.onclick = () => { bRe.disabled=true; P.joined=false; playerConnect(pin,name); };
+  bHome.onclick = () => { P.peer.destroy(); P=null; history.replaceState(null,'',location.pathname); home(); };
+}
+
+function pbar(right=''){ return `<div class="pbar"><span>${esc(P.name)}</span><span>${right}</span><span>${P.score} คะแนน</span></div>`; }
+
+function playerOnData(d){
+  if (!d || !P) return;
+  clearTimers();
+  switch(d.t){
+    case 'err':
+      P.peer.destroy(); const pin=P.pin; P=null; return playerJoin(pin, d.msg);
+    case 'welcome':
+      P.joined = true; P.score = d.score; P.name = d.name;
+      $app.innerHTML = `${pbar()}<div class="center"><div class="big-ic">✓</div><div class="h1" style="font-size:28px">เข้าห้องแล้ว!</div><div>ดูชื่อของคุณบนจอใหญ่<br>รอโฮสต์เริ่มเกม</div><div class="spin"></div></div>`;
+      break;
+    case 'lobby':
+      P.score = 0;
+      $app.innerHTML = `${pbar()}<div class="center"><div class="h1" style="font-size:28px">เล่นอีกรอบ!</div><div>รอโฮสต์เริ่มเกม</div><div class="spin"></div></div>`;
+      break;
+    case 'ready':
+      $app.innerHTML = `${pbar(`ข้อ ${d.i+1}/${d.n}`)}<div class="center"><div class="h1">คำถามที่ ${d.i+1}</div><div>ดูคำถามบนจอใหญ่</div><div class="spin"></div></div>`;
+      break;
+    case 'q':
+      if (d.answered) return playerLocked();
+      $app.innerHTML = `${pbar(`<span id="ptm">${Math.ceil(d.left/1000)}</span> วิ`)}
+        <div style="padding:10px 12px 0;text-align:center;font-weight:600;font-size:18px">${esc(d.q)}</div>
+        <div class="pgrid">${d.a.map((a,i)=>`<button class="tile c${i}" data-c="${i}">${SHAPES[i]}<span>${esc(a)}</span></button>`).join('')}</div>`;
+      const end = Date.now() + d.left;
+      every(()=>{ const el=document.getElementById('ptm'); if(el) el.textContent=Math.max(0,Math.ceil((end-Date.now())/1000)); }, 250);
+      document.querySelectorAll('.pgrid .tile').forEach(b => b.onclick = () => {
+        P.conn.send({t:'ans', i:d.i, c:+b.dataset.c});
+        if (navigator.vibrate) navigator.vibrate(30);
+        playerLocked();
+      });
+      break;
+    case 'locked':
+      playerLocked(); break;
+    case 'reveal':
+      P.score = d.score;
+      document.body.style.background = '';
+      $app.innerHTML = `<div class="${d.correct?'res-ok':'res-bad'}" style="flex:1;display:flex;flex-direction:column">${pbar()}
+        <div class="center">
+          <div class="big-ic">${d.correct?'✓':'✗'}</div>
+          <div class="h1">${d.correct?'ถูกต้อง!':(d.answered?'ผิด':'หมดเวลา')}</div>
+          ${d.correct?`<div class="gain">+${d.gained}</div>${d.bonus?`<div>โบนัสตอบถูกติดกัน ${d.streak} ข้อ +${d.bonus}</div>`:''}`:`<div>คำตอบที่ถูก: <b>${esc(d.right)}</b></div>`}
+          <div style="font-size:20px;font-weight:600">อันดับ ${d.rank} จาก ${d.total}</div>
+        </div></div>`;
+      if (navigator.vibrate) navigator.vibrate(d.correct?[40]:[80,60,80]);
+      break;
+    case 'end':
+      P.score = d.score;
+      $app.innerHTML = `${pbar()}<div class="center">
+        <div class="big-ic">${d.rank===1?'🏆':d.rank<=3?'🥈':'🎉'}</div>
+        <div class="h1">อันดับ ${d.rank}</div>
+        <div style="font-size:20px">${d.score} คะแนน · ถูก ${d.correctN}/${d.n} ข้อ</div>
+        <div class="note">จากผู้เล่น ${d.total} คน</div></div>`;
+      break;
+  }
+}
+function playerLocked(){
+  clearTimers();
+  $app.innerHTML = `${pbar()}<div class="center"><div class="spin"></div><div class="h1" style="font-size:26px">ส่งคำตอบแล้ว</div><div>รอดูผลบนจอใหญ่...</div></div>`;
+}
+
+/* ===================== SOLO ===================== */
+let S = null;
+function soloSetup(){
+  $app.innerHTML = `
+  <div class="center">
+    <div class="logo">ฝึกเล่นคนเดียว</div>
+    <div class="panel">
+      ${optionsHTML()}
+      <button class="btn primary" id="bGo">เริ่ม</button>
+      <button class="btn ghost" id="bBack">ย้อนกลับ</button>
+    </div>
+  </div>`;
+  bBack.onclick = () => home();
+  bGo.onclick = () => { S = {deck:readOptions(), idx:-1, score:0, streak:0, right:0}; soloNext(); };
+}
+function soloTop(){ return `<div class="top"><div class="pill">${S.idx+1} / ${S.deck.length}</div><div class="pill">${S.score} คะแนน${S.streak>=2?' · 🔥'+S.streak:''}</div></div>`; }
+function soloNext(){
+  clearTimers();
+  S.idx++;
+  if (S.idx >= S.deck.length) return soloEnd();
+  const q = S.deck[S.idx];
+  const t0 = Date.now();
+  $app.innerHTML = `${soloTop()}
+  <div class="qwrap">
+    <div class="qtext">${esc(q.q)}</div>
+    <div class="mid"><div class="timer" id="tm">${q.t}</div><div class="bar-big" style="flex:1"><i id="rb"></i></div></div>
+    <div class="grid">${q.a.map((a,i)=>`<button class="tile c${i}" data-c="${i}">${SHAPES[i]}<span>${esc(a)}</span></button>`).join('')}</div>
+  </div>`;
+  requestAnimationFrame(()=>{ rb.style.transitionDuration=q.t*1000+'ms'; rb.style.width='0%'; });
+  let done = false;
+  const finish = c => {
+    if (done) return; done = true; clearTimers();
+    const ms = Date.now()-t0, ok = c === q.c;
+    let gained = 0;
+    if (ok){ S.streak++; S.right++; gained = pointsFor(ms, q.t, S.streak).total; S.score += gained; sfx.good(); }
+    else { S.streak = 0; sfx.bad(); }
+    document.querySelectorAll('.grid .tile').forEach((b,i)=>{
+      b.disabled = true;
+      if (i!==q.c) b.classList.add('dim'); else b.insertAdjacentHTML('beforeend','<span class="mark">✓</span>');
+      if (i===c && !ok) { b.classList.remove('dim'); b.style.opacity=.6; b.insertAdjacentHTML('beforeend','<span class="mark">✗</span>'); }
+    });
+    const mid = document.querySelector('.mid');
+    mid.innerHTML = `<div class="h1" style="font-size:30px">${ok?'ถูกต้อง! +'+gained:(c===null?'หมดเวลา':'ยังไม่ถูก')}</div><button class="btn primary" id="bNext">ถัดไป ▸</button>`;
+    bNext.onclick = soloNext;
+    document.querySelector('.top').outerHTML = soloTop();
+  };
+  document.querySelectorAll('.grid .tile').forEach(b => b.onclick = () => finish(+b.dataset.c));
+  let lastSec = q.t;
+  every(()=>{
+    const left = Math.ceil((q.t*1000-(Date.now()-t0))/1000);
+    if (left!==lastSec){ lastSec=left; if(left<=5&&left>0) sfx.tick(); }
+    const el = document.getElementById('tm'); if (!el) return;
+    el.textContent = Math.max(0,left); el.classList.toggle('low', left<=5);
+    if (left<=0) finish(null);
+  }, 100);
+}
+function soloEnd(){
+  sfx.fanfare();
+  $app.innerHTML = `<div class="center">
+    <div class="big-ic">🎉</div>
+    <div class="h1">${S.score} คะแนน</div>
+    <div style="font-size:20px">ตอบถูก ${S.right} จาก ${S.deck.length} ข้อ</div>
+    <div class="panel"><button class="btn primary" id="bAgain">เล่นอีกครั้ง</button><button class="btn ghost" id="bHome">กลับหน้าแรก</button></div>
+  </div>`;
+  bAgain.onclick = soloSetup;
+  bHome.onclick = () => home();
+}
+
+window.addEventListener('beforeunload', e => { if (H && H.phase!=='lobby' && H.phase!=='end'){ e.preventDefault(); e.returnValue=''; } });
+home();
+</script>
+</body>
+</html>
