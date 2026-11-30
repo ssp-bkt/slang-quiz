@@ -51,8 +51,9 @@ input,select{font-family:inherit;color:var(--ink)}
 .opts-row select{font-size:16px;padding:6px 8px;border-radius:8px;border:2px solid var(--ink);background:var(--paper)}
 .err{color:#c62828;font-size:15px}
 .err:empty{display:none}
-.logo .by{display:block;font-family:"Dancing Script",cursive;font-weight:600;font-size:.32em;text-align:right;margin-top:.12em;letter-spacing:0}
-.logo.sm .by{display:inline;font-size:.75em;margin-left:6px}
+.logo.sm .wm{position:relative;display:inline-block}
+.logo.sm .by{position:absolute;right:2px;top:100%;margin-top:3px;font-family:"Dancing Script",cursive;font-weight:600;font-size:13.5px;letter-spacing:.02em;color:var(--muted);white-space:nowrap;line-height:1}
+.top{padding-bottom:22px}
 .note{font-size:14px;color:var(--muted);max-width:560px;line-height:1.6}
 
 /* stats */
@@ -171,7 +172,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const KEYS = ['ก','ข','ค','ง'];
 const PEER_PREFIX = 'slangquiz-th-';
 const READY_MS = 3500;
-const LOGO_SM = '<div class="logo sm"><mark>เจนซี</mark>จริงอะเปล่า<span class="by">by ssp</span></div>';
+const LOGO_SM = '<div class="logo sm"><span class="wm"><mark>เจนซี</mark>จริงอะเปล่า<span class="by">by ssp</span></span></div>';
+const TOP_BRAND = `<div class="top">${LOGO_SM}<span></span></div>`;
 const PRAISE = ['ชีเสิร์ฟ!','โฮ่งมาก!','ทำถึง!','เจนซีของแท้!','ปังไม่ไหว!'];
 const OOPS = ['อ่อมไปนิด','ยังไม่ใช่อะ','จบ...','เม็ดเยอะไป'];
 const pick = a => a[Math.random()*a.length|0];
@@ -241,10 +243,10 @@ function home(msg=''){
   clearTimers();
   const pin = new URLSearchParams(location.search).get('pin') || '';
   if (pin && !msg) return playerJoin(pin);
-  $app.innerHTML = `
+  $app.innerHTML = `${TOP_BRAND}
   <div class="center">
     <div>
-      <h1 class="logo"><mark>เจนซี</mark>จริงอะเปล่า<span class="by">by ssp</span></h1>
+      <h1 class="logo"><mark>เจนซี</mark>จริงอะเปล่า</h1>
       <div style="margin-top:16px"><span class="sticker">ทายศัพท์วัยรุ่น ${QUESTIONS.length} คำ</span> <span class="sticker y">ยิ่งกดไว ยิ่งได้เยอะ</span></div>
     </div>
     <div class="panel card">
@@ -278,7 +280,7 @@ function readOptions(){
 let H = null;
 
 function hostSetup(){
-  $app.innerHTML = `
+  $app.innerHTML = `${TOP_BRAND}
   <div class="center">
     <h1 class="logo" style="font-size:clamp(34px,6vw,56px)">ตั้งค่า<mark style="margin-left:.15em">เกม</mark></h1>
     <div class="panel card">
@@ -566,9 +568,9 @@ let P = null;
 function playerJoin(pin, msg=''){
   clearTimers();
   const saved = (()=>{ try{ return localStorage.getItem('sq_name')||''; }catch(e){ return ''; } })();
-  $app.innerHTML = `
+  $app.innerHTML = `${TOP_BRAND}
   <div class="center">
-    <h1 class="logo" style="font-size:clamp(36px,10vw,64px)"><mark>เจนซี</mark>จริงอะเปล่า<span class="by">by ssp</span></h1>
+    <h1 class="logo" style="font-size:clamp(36px,10vw,64px)"><mark>เจนซี</mark>จริงอะเปล่า</h1>
     <div class="panel card">
       <input id="iPin" inputmode="numeric" maxlength="6" placeholder="PIN เกม" value="${esc(pin)}">
       <input id="iName" maxlength="16" placeholder="ชื่อเล่นของคุณ" value="${esc(saved)}">
@@ -699,7 +701,7 @@ function playerLocked(ms, key){
 /* ===================== SOLO ===================== */
 let S = null;
 function soloSetup(){
-  $app.innerHTML = `
+  $app.innerHTML = `${TOP_BRAND}
   <div class="center">
     <h1 class="logo" style="font-size:clamp(34px,6vw,56px)">ฝึก<mark style="margin-left:.15em">เดี่ยว</mark></h1>
     <div class="panel card">
