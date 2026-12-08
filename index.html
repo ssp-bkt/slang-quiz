@@ -11,8 +11,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.3/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="questions.js"></script>
+<script src="questions.js?v=20261208"></script>
 <style>
 :root{
   --paper:#fbf3e4; --ink:#141414; --white:#fff; --muted:#6d6457;
@@ -191,11 +192,19 @@ function pointsFor(ms, limitSec, streak){
 function optHTML(a, i, tag='div', extra=''){
   return `<${tag} class="opt o${i}" data-c="${i}" ${extra}><span class="fill"></span><span class="key">${KEYS[i]}</span><span class="txt">${esc(a)}</span></${tag}>`;
 }
-// ชุดคำถาม: สลับลำดับคำถามและคำตอบ เพื่อไม่ให้จำตำแหน่งได้
-function buildDeck(count, shuffleQ, time){
-  let qs = shuffleQ ? shuffle(QUESTIONS) : QUESTIONS.slice();
-  return qs.slice(0, count).map(q => {
-    const order = shuffleQ ? shuffle([0,1,2,3]) : [0,1,2,3];
+// ชุดคำถาม: สุ่มใหม่ทุกครั้งที่สร้างห้อง/เล่นอีกรอบ ทั้งลำดับคำถามและตำแหน่งคำตอบ
+// และเลือกคำที่ไม่ได้เล่นนานที่สุดก่อน (จำในเครื่องนี้) วนให้ครบทุกคำก่อนจะซ้ำ
+const SEEN_KEY = 'sq-seen';
+function buildDeck(count, time){
+  let seen = {};
+  try{ seen = JSON.parse(localStorage.getItem(SEEN_KEY)||'{}') || {}; }catch(e){}
+  const pool = shuffle(QUESTIONS).sort((a,b) => (seen[a.q]||0) - (seen[b.q]||0));
+  const picked = shuffle(pool.slice(0, count));
+  const now = Date.now();
+  picked.forEach((q,i) => seen[q.q] = now + i);
+  try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){}
+  return picked.map(q => {
+    const order = shuffle([0,1,2,3]);
     return { q:q.q, a: order.map(i=>q.a[i]), c: order.indexOf(q.c), t: time || q.t };
   });
 }
@@ -274,10 +283,10 @@ function optionsHTML(){
     <div class="opts-row"><label>จำนวนข้อ</label><select id="oCount">${counts.map(c=>`<option value="${c}" ${c===Math.min(10,n)?'selected':''}>${c===n?'ทั้งหมด '+n:c} ข้อ</option>`).join('')}</select></div>
     <div class="opts-row"><label>เวลาต่อข้อ</label><select id="oTime">
       <option value="0">ตามไฟล์ (20 วิ)</option><option value="10">10 วิ</option><option value="20">20 วิ</option><option value="30">30 วิ</option></select></div>
-    <div class="opts-row"><label>สลับลำดับคำถาม/คำตอบ</label><select id="oShuf"><option value="1">สลับ</option><option value="0">ตามไฟล์</option></select></div>`;
+    <div class="note" style="font-size:13px;text-align:left">สุ่มคำถามและตำแหน่งคำตอบใหม่ทุกห้อง คำที่ยังไม่ได้เล่นจะถูกเลือกก่อน</div>`;
 }
 function readOptions(){
-  return { count:+oCount.value, time:+oTime.value, shuf:oShuf.value==='1' };
+  return { count:+oCount.value, time:+oTime.value };
 }
 
 /* ===================== HOST ===================== */
@@ -298,39 +307,95 @@ function hostSetup(){
   bGo.onclick = () => { bGo.disabled = true; bGo.textContent='กำลังสร้างห้อง...'; hostCreate(readOptions()); };
 }
 
+/* การเชื่อมต่อมี 2 ทาง:
+   1) ต่อตรงมือถือ-จอโฮสต์ (PeerJS / WebRTC) เร็วสุด แต่บางเครือข่าย เช่น เน็ตมือถือ ต่อตรงไม่ได้
+   2) ทางสำรองผ่านเซิร์ฟเวอร์ส่งข้อความสาธารณะ (MQTT over WebSocket) ใช้ได้แทบทุกเครือข่าย
+   โฮสต์เปิดรับทั้งสองทางพร้อมกัน มือถือลองต่อตรงก่อน ถ้าไม่ติดภายใน DIRECT_WAIT_MS จะสลับไปทางสำรองเอง */
+// ตัวแรกคือตัวหลัก (ทดสอบแล้วส่งครบแม้คนเยอะ) ตัวที่สองเป็นตัวสำรอง
+const MQTT_URLS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+const MQTT_BASE = pin => 'ssp-genz-quiz/v1/' + pin;
+const DIRECT_WAIT_MS = 7000;
+const rid = () => Math.random().toString(36).slice(2,10);
+const CID = (()=>{ try{ let c=sessionStorage.getItem('sq_cid'); if(!c){ c=rid(); sessionStorage.setItem('sq_cid',c); } return c; }catch(e){ return rid(); } })();
+
 function hostCreate(opts, tries=0){
   const fail = m => { const el=document.getElementById('err'); if(el){ el.textContent=m; bGo.disabled=false; bGo.textContent='สร้างห้อง'; } };
-  if (typeof Peer === 'undefined') return fail('โหลดระบบเชื่อมต่อไม่ได้ (ต้องต่ออินเทอร์เน็ต)');
+  if (typeof Peer === 'undefined' && typeof mqtt === 'undefined') return fail('โหลดระบบเชื่อมต่อไม่ได้ (ต้องต่ออินเทอร์เน็ต)');
   const pin = String(100000 + Math.floor(Math.random()*900000));
-  const peer = new Peer(PEER_PREFIX + pin);
-  peer.on('open', () => {
-    H = { peer, pin, opts, deck:buildDeck(opts.count, opts.shuf, opts.time), idx:-1, phase:'lobby', players:new Map(), qStart:0, round:1, fastest:null };
-    peer.on('connection', hostOnConn);
+  let started = false, peerFailed = typeof Peer === 'undefined', mqs = [];
+  const start = () => {
+    if (started) return; started = true;
+    H = { peer, mq:mqs, relay:new Map(), pin, opts, deck:buildDeck(opts.count, opts.time), idx:-1, phase:'lobby', players:new Map(), qStart:0, round:1, fastest:null };
     hostLobby();
+  };
+  const peer = peerFailed ? null : new Peer(PEER_PREFIX + pin);
+  if (peer){
+    peer.on('open', () => { peer.on('connection', hostOnConn); start(); });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && tries < 5 && !started){ peer.destroy(); mqs.forEach(c=>c.end(true)); return hostCreate(opts, tries+1); }
+      if (started) { console.warn(e); return; }
+      peerFailed = true;
+      later(() => { if (!started) fail('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + e.type); }, 9000);
+    });
+    peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
+  }
+  mqs = hostMqtt(pin, start);
+}
+
+// ทางสำรอง: โฮสต์ต่อเซิร์ฟเวอร์ MQTT ทุกตัวในรายการ และตอบกลับผ่านตัวที่ข้อความเข้ามา
+function hostMqtt(pin, onReady){
+  if (typeof mqtt === 'undefined') return [];
+  const base = MQTT_BASE(pin);
+  return MQTT_URLS.map(url => {
+    const cl = mqtt.connect(url, {clientId:'sqh-'+pin+'-'+rid(), keepalive:20, reconnectPeriod:2000, connectTimeout:10000});
+    cl.on('connect', () => { cl.subscribe(base+'/up', {qos:1}); onReady(); });
+    cl.on('message', (topic, buf) => {
+      let d; try{ d = JSON.parse(buf.toString()); }catch(e){ return; }
+      if (!H || !d || !d.cid) return;
+      const key = url + '|' + d.cid;
+      let c = H.relay.get(key);
+      if (!c){
+        c = { relay:true, open:true, send: m => cl.publish(base+'/d/'+d.cid, JSON.stringify(m), {qos:1}) };
+        H.relay.set(key, c);
+      }
+      if (d.t === 'bye'){ c.open = false; if (H.phase==='lobby') hostLobbyNames(); else hostUpdateCount(); return; }
+      c.open = true;
+      hostHandle(c, d);
+    });
+    cl.on('error', () => {});
+    return cl;
   });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id' && tries < 5){ peer.destroy(); return hostCreate(opts, tries+1); }
-    if (H && H.peer === peer) { console.warn(e); return; }
-    fail('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + e.type);
-  });
-  peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
+}
+function hostClose(){
+  if (!H) return;
+  try{ H.peer && H.peer.destroy(); }catch(e){}
+  (H.mq||[]).forEach(c => { try{ c.end(true); }catch(e){} });
+  H = null;
 }
 
 function hostSend(p, msg){ try{ if (p.conn && p.conn.open) p.conn.send(msg); }catch(e){} }
-function hostBroadcast(msg){ H.players.forEach(p => hostSend(p, msg)); }
+// ข้อความที่ทุกคนได้เหมือนกัน: ต่อตรงส่งทีละคน ทางสำรองส่งครั้งเดียวทั้งห้อง (ลดจำนวนข้อความบนเซิร์ฟเวอร์)
+function hostBroadcast(msg){
+  H.players.forEach(p => { if (!(p.conn && p.conn.relay)) hostSend(p, msg); });
+  (H.mq||[]).forEach(cl => { try{ if (cl.connected) cl.publish(MQTT_BASE(H.pin)+'/all', JSON.stringify(msg), {qos:1}); }catch(e){} });
+}
 function newPlayer(name){ return {name, score:0, streak:0, ans:null, correctN:0, timeMs:0, last:null}; }
 function resetPlayer(p){ Object.assign(p, {score:0, streak:0, ans:null, correctN:0, timeMs:0, last:null}); }
 
 function hostOnConn(conn){
-  conn.on('data', d => {
+  conn.on('data', d => hostHandle(conn, d));
+  conn.on('close', () => { if (!H) return; if (H.phase==='lobby') hostLobbyNames(); else hostUpdateCount(); });
+}
+function hostHandle(conn, d){
     if (!d || !H) return;
     if (d.t === 'join'){
       const name = String(d.name||'').trim().slice(0,16);
       if (!name) return conn.send({t:'err', msg:'กรุณาใส่ชื่อ'});
       let p = H.players.get(name);
-      if (p && p.conn && p.conn.open && p.conn !== conn) return conn.send({t:'err', msg:'ชื่อนี้มีคนใช้แล้ว ลองชื่ออื่น'});
+      // ชื่อซ้ำจากเครื่องอื่น = ไม่ให้เข้า / เครื่องเดิมต่อใหม่ (cid เดิม) = กลับเข้าคนเดิมพร้อมคะแนน
+      if (p && p.conn && p.conn.open && p.conn !== conn && p.cid !== d.cid) return conn.send({t:'err', msg:'ชื่อนี้มีคนใช้แล้ว ลองชื่ออื่น'});
       if (!p){ p = newPlayer(name); H.players.set(name, p); sfx.join(); }
-      p.conn = conn; conn._name = name;
+      p.conn = conn; p.cid = d.cid; conn._name = name;
       conn.send({t:'welcome', name, score:p.score, round:H.round});
       if (H.phase === 'ans') hostSendQuestion(p);
       if (H.phase === 'lobby') hostLobbyNames();
@@ -341,11 +406,9 @@ function hostOnConn(conn){
       if (!p || H.phase !== 'ans' || d.i !== H.idx || p.ans) return;
       const c = +d.c; if (!(c>=0 && c<4)) return;
       p.ans = { c, ms: Date.now() - H.qStart };
-      hostSend(p, {t:'locked', ms:p.ans.ms});
+      if (!p.conn.relay) hostSend(p, {t:'locked', ms:p.ans.ms});
       hostUpdateCount();
     }
-  });
-  conn.on('close', () => { if (H && H.phase==='lobby') hostLobbyNames(); });
 }
 
 function hostLobby(){
@@ -376,14 +439,15 @@ function hostLobby(){
   if (!isFile && typeof QRCode !== 'undefined'){
     new QRCode(document.getElementById('qr'), {text:url, width:320, height:320, colorDark:'#141414', correctLevel:QRCode.CorrectLevel.M});
   }
-  bCancel.onclick = () => { H.peer.destroy(); H=null; home(); };
+  bCancel.onclick = () => { hostClose(); home(); };
   bStart.onclick = hostNext;
   hostLobbyNames();
 }
 function hostLobbyNames(){
   const el = document.getElementById('names'); if (!el) return;
   const list = [...H.players.values()];
-  pc.textContent = 'ผู้เล่น ' + list.length + ' คน';
+  const viaRelay = list.filter(p => p.conn && p.conn.relay).length;
+  pc.textContent = 'ผู้เล่น ' + list.length + ' คน' + (viaRelay ? ` (ทางสำรอง ${viaRelay})` : '');
   bStart.disabled = list.length === 0;
   if (!list.length) return;
   el.innerHTML = list.map(p => `<div class="name ${p.conn&&p.conn.open?'':'off'}">${esc(p.name)}</div>`).join('');
@@ -419,7 +483,7 @@ function hostSendQuestion(p){
 function hostAsk(){
   const q = H.deck[H.idx];
   H.phase = 'ans'; H.qStart = Date.now();
-  H.players.forEach(p => hostSendQuestion(p));
+  hostBroadcast({t:'q', i:H.idx, n:H.deck.length, q:q.q, a:q.a, left:q.t*1000, answered:false});
   $app.innerHTML = `${hostTop()}
   <div class="qwrap">
     <div class="card qcard"><span class="sticker">ข้อ ${H.idx+1}</span><div class="qtext">${esc(q.q)}</div></div>
@@ -478,9 +542,9 @@ function hostReveal(){
   });
   correctList.sort((a,b)=>a.ans.ms-b.ans.ms);
   const rk = ranking();
-  rk.forEach((p,i) => hostSend(p, {t:'reveal', correct:p.last.correct, answered:!!p.ans, ms:p.last.ms, gained:p.last.gained, bonus:p.last.bonus,
-    streak:p.streak, score:p.score, rank:i+1, total:rk.length, right:q.a[q.c], rightKey:KEYS[q.c],
-    fastest: correctList[0] ? {name:correctList[0].name, ms:correctList[0].ans.ms} : null}));
+  const fastest = correctList[0] ? {name:correctList[0].name, ms:correctList[0].ans.ms} : null;
+  hostSendMany(rk.map((p,i) => [p, {t:'reveal', correct:p.last.correct, answered:!!p.ans, ms:p.last.ms, gained:p.last.gained, bonus:p.last.bonus,
+    streak:p.streak, score:p.score, rank:i+1, total:rk.length, right:q.a[q.c], rightKey:KEYS[q.c], fastest}]));
   sfx.good();
   const totalAns = counts.reduce((a,b)=>a+b,0);
   const maxC = Math.max(1, ...counts);
@@ -522,10 +586,18 @@ function hostBoard(){
   bNext.onclick = hostNext;
 }
 
-function hostSendEnd(p){
-  const rk = ranking();
-  hostSend(p, {t:'end', rank: rk.indexOf(p)+1, total: rk.length, score:p.score, correctN:p.correctN, n:H.deck.length,
-    avgMs: p.correctN ? p.timeMs/p.correctN : null});
+function endMsg(p, rk){
+  return {t:'end', rank: rk.indexOf(p)+1, total: rk.length, score:p.score, correctN:p.correctN, n:H.deck.length,
+    avgMs: p.correctN ? p.timeMs/p.correctN : null};
+}
+function hostSendEnd(p){ hostSend(p, endMsg(p, ranking())); }
+// ผลรายคนหลายๆ คนพร้อมกัน: ต่อตรงส่งทีละคน ทางสำรองรวมเป็นข้อความเดียว (มือถือเลือกเอาของตัวเองจาก cid)
+// เพราะเซิร์ฟเวอร์สาธารณะบางตัวทิ้งข้อความเมื่อส่งรัวๆ ทีละคน
+function hostSendMany(pairs){
+  const bundle = {};
+  pairs.forEach(([p, msg]) => { if (p.conn && p.conn.relay){ if (p.cid) bundle[p.cid] = msg; } else hostSend(p, msg); });
+  if (!Object.keys(bundle).length) return;
+  (H.mq||[]).forEach(cl => { try{ if (cl.connected) cl.publish(MQTT_BASE(H.pin)+'/all', JSON.stringify({t:'bundle', m:bundle}), {qos:1}); }catch(e){} });
 }
 function hostPodium(){
   clearTimers();
@@ -539,7 +611,7 @@ function hostPodium(){
   }
   H.phase = 'end';
   const rk = ranking();
-  H.players.forEach(p => hostSendEnd(p));
+  hostSendMany(rk.map(p => [p, endMsg(p, rk)]));
   sfx.fanfare();
   const slot = (p, place, h) => p ? `<div class="pod p${place}"><div class="nm">${esc(p.name)}</div><div class="blk" style="height:${h}px;animation-delay:${(3-place)*350}ms">${place}<small>${p.score} คะแนน<br>${p.correctN?'เฉลี่ย '+fmtSec(p.timeMs/p.correctN):'-'}</small></div></div>` : `<div class="pod"></div>`;
   $app.innerHTML = `
@@ -557,13 +629,13 @@ function hostPodium(){
   </div>`;
   document.querySelectorAll('.board .bitem .rk').forEach((el,i)=>el.textContent=i+4);
   bAgain.onclick = () => {
-    H.deck = buildDeck(H.opts.count, true, H.opts.time);
+    H.deck = buildDeck(H.opts.count, H.opts.time);
     H.idx = -1; H.round++; H.fastest = null;
     H.players.forEach(resetPlayer);
     hostBroadcast({t:'lobby', round:H.round});
     hostLobby();
   };
-  bHome.onclick = () => { H.peer.destroy(); H=null; history.replaceState(null,'',location.pathname); home(); };
+  bHome.onclick = () => { hostClose(); history.replaceState(null,'',location.pathname); home(); };
 }
 
 /* ===================== PLAYER ===================== */
@@ -584,7 +656,7 @@ function playerJoin(pin, msg=''){
     </div>
   </div>`;
   (pin ? iName : iPin).focus();
-  bBack.onclick = () => { if (P && P.peer) P.peer.destroy(); P=null; history.replaceState(null,'',location.pathname); home(); };
+  bBack.onclick = () => { playerClose(); P=null; history.replaceState(null,'',location.pathname); home(); };
   const go = () => {
     const p = iPin.value.replace(/\D/g,''), n = iName.value.trim();
     if (p.length !== 6) return err.textContent = 'PIN ต้องมี 6 หลัก';
@@ -597,21 +669,84 @@ function playerJoin(pin, msg=''){
   iName.onkeydown = iPin.onkeydown = e => { if (e.key==='Enter') go(); };
 }
 
+function playerClose(){
+  if (!P) return;
+  try{ P.peer && P.peer.destroy(); }catch(e){}
+  if (P.mq){ try{ P.mq.publish(P.mqBase+'/up', JSON.stringify({t:'bye', cid:P.cid})); P.mq.end(); }catch(e){} }
+  P.peer = P.mq = null;
+}
+
 function playerConnect(pin, name){
-  if (typeof Peer === 'undefined') return playerJoin(pin, 'โหลดระบบเชื่อมต่อไม่ได้ (ต้องต่ออินเทอร์เน็ต)');
-  if (P && P.peer) P.peer.destroy();
-  P = { pin, name, score:0, peer:new Peer(), conn:null, joined:false };
-  const me = P;
-  const fail = m => { if (P!==me) return; if (me.joined) playerLost(); else { me.peer.destroy(); P=null; playerJoin(pin, m); } };
-  me.peer.on('open', () => {
-    const conn = me.peer.connect(PEER_PREFIX + pin, {reliable:true});
-    me.conn = conn;
-    const to = setTimeout(()=>{ if(!conn.open) fail('หาห้องไม่เจอ ตรวจ PIN อีกครั้ง'); }, 12000);
-    conn.on('open', () => { clearTimeout(to); conn.send({t:'join', name}); });
-    conn.on('data', d => playerOnData(d));
-    conn.on('close', () => fail('หลุดจากห้อง'));
+  if (typeof Peer === 'undefined' && typeof mqtt === 'undefined') return playerJoin(pin, 'โหลดระบบเชื่อมต่อไม่ได้ (ต้องต่ออินเทอร์เน็ต)');
+  playerClose();
+  const me = P = { pin, name, cid:CID, score:0, peer:null, mq:null, mqBase:MQTT_BASE(pin), via:null, joined:false, send:()=>{} };
+  const status = t => { const b = document.getElementById('bEnter'); if (b && P===me && !me.joined) b.textContent = t; };
+  const giveUp = m => { if (P!==me) return; playerClose(); P=null; playerJoin(pin, m); };
+  const lost = () => { if (P===me && me.joined) playerLost(); };
+
+  // ทางสำรอง: ลองเซิร์ฟเวอร์ MQTT ทีละตัว ห้องต้องตอบภายใน 8 วิ ไม่งั้นลองตัวถัดไป
+  let relayStarted = false;
+  const relay = () => {
+    if (P!==me || relayStarted || me.via) return;
+    relayStarted = true;
+    if (me.peer){ try{ me.peer.destroy(); }catch(e){} me.peer = null; }
+    if (typeof mqtt === 'undefined') return giveUp('เชื่อมต่อไม่ได้ ลองเปลี่ยนเน็ตแล้วเข้าใหม่');
+    status('กำลังเชื่อมต่อทางสำรอง...');
+    race(MQTT_URLS.slice());
+  };
+  // ต่อเซิร์ฟเวอร์ที่เหลือพร้อมกัน ใช้ตัวที่ต่อติดก่อน (คนเยอะใน Wi-Fi เดียวกัน บางตัวจะต่อช้า)
+  // ถ้าตัวที่เลือกไม่ได้คำตอบจากห้องภายใน 12 วิ ลองตัวที่เหลือ
+  const race = urls => {
+    if (P!==me) return;
+    if (!urls.length) return giveUp('หาห้องไม่เจอ ตรวจ PIN อีกครั้ง หรือลองเปลี่ยนเน็ตแล้วเข้าใหม่');
+    const base = me.mqBase;
+    let chosen = null;
+    const tries = urls.map(u => ({u, cl: mqtt.connect(u, {clientId:'sqp-'+me.cid+'-'+rid().slice(0,4), keepalive:15, reconnectPeriod:2000, connectTimeout:10000,
+      will:{topic:base+'/up', payload:JSON.stringify({t:'bye', cid:me.cid}), qos:1, retain:false}})}));
+    const endOthers = keep => tries.forEach(o => { if (o!==keep){ try{ o.cl.end(true); }catch(e){} } });
+    const to = setTimeout(() => {
+      if (P!==me || me.via) return;
+      endOthers(null); me.mq = null;
+      const rest = chosen ? urls.filter(u => u!==chosen.u) : [];
+      rest.length ? race(rest) : giveUp('หาห้องไม่เจอ ตรวจ PIN อีกครั้ง หรือลองเปลี่ยนเน็ตแล้วเข้าใหม่');
+    }, 12000);
+    tries.forEach(c => {
+      c.cl.on('connect', () => {
+        if (!chosen){ chosen = c; me.mq = c.cl; endOthers(c); }
+        if (chosen!==c) return;
+        // ทุกครั้งที่ต่อติด (รวมต่อใหม่หลังหลุด) ส่ง join อีกรอบ โฮสต์จะรู้ว่าเป็นคนเดิมจาก cid
+        c.cl.subscribe([base+'/d/'+me.cid, base+'/all'], {qos:1}, () =>
+          c.cl.publish(base+'/up', JSON.stringify({t:'join', name:me.name, cid:me.cid}), {qos:1}));
+      });
+      c.cl.on('message', (topic, buf) => {
+        if (P!==me || chosen!==c) return;
+        let d; try{ d = JSON.parse(buf.toString()); }catch(e){ return; }
+        if (d.t === 'bundle'){ d = d.m && d.m[me.cid]; if (!d) return; }
+        if (!me.via){ clearTimeout(to); me.via = 'relay'; me.send = m => c.cl.publish(base+'/up', JSON.stringify(Object.assign({cid:me.cid}, m)), {qos:1}); }
+        playerOnData(d);
+      });
+      c.cl.on('error', () => {});
+    });
+  };
+
+  // ทางหลัก: ต่อตรงกับจอโฮสต์ ถ้าไม่ติดภายใน DIRECT_WAIT_MS หรือ error ให้ไปทางสำรอง
+  if (typeof Peer === 'undefined') return relay();
+  status('กำลังเชื่อมต่อ...');
+  const peer = me.peer = new Peer();
+  const direct = setTimeout(relay, DIRECT_WAIT_MS);
+  peer.on('open', () => {
+    const conn = peer.connect(PEER_PREFIX + pin, {reliable:true});
+    conn.on('open', () => {
+      if (P!==me || relayStarted){ try{ conn.close(); }catch(e){} return; }
+      clearTimeout(direct);
+      me.via = 'direct';
+      me.send = m => conn.send(Object.assign({cid:me.cid}, m));
+      me.send({t:'join', name:me.name});
+    });
+    conn.on('data', d => { if (P===me && me.via==='direct') playerOnData(d); });
+    conn.on('close', () => { if (me.via==='direct') lost(); });
   });
-  me.peer.on('error', e => fail(e.type==='peer-unavailable' ? 'ไม่พบห้อง PIN นี้' : 'เชื่อมต่อไม่ได้: '+e.type));
+  peer.on('error', () => { if (me.via) return; clearTimeout(direct); relay(); });
 }
 
 function playerLost(){
@@ -620,7 +755,7 @@ function playerLost(){
   $app.innerHTML = `<div class="center"><div class="shout" style="font-size:56px">หลุด!</div><div>การเชื่อมต่อหลุด กดเพื่อกลับเข้าห้องด้วยชื่อเดิม</div>
     <button class="btn lime" id="bRe">เชื่อมต่ออีกครั้ง</button><button class="btn ghost" id="bHome">ออก</button></div>`;
   bRe.onclick = () => { bRe.disabled=true; P.joined=false; playerConnect(pin,name); };
-  bHome.onclick = () => { P.peer.destroy(); P=null; history.replaceState(null,'',location.pathname); home(); };
+  bHome.onclick = () => { playerClose(); P=null; history.replaceState(null,'',location.pathname); home(); };
 }
 
 function pbar(mid=''){ return `<div class="pbar"><span>${esc(P.name)}</span><span>${mid}</span><span>${P.score} คะแนน</span></div>`; }
@@ -633,7 +768,7 @@ function playerOnData(d){
   clearTimers();
   switch(d.t){
     case 'err': {
-      P.peer.destroy(); const pin=P.pin; P=null; return playerJoin(pin, d.msg);
+      playerClose(); const pin=P.pin; P=null; return playerJoin(pin, d.msg);
     }
     case 'welcome':
       P.joined = true; P.score = d.score; P.name = d.name;
@@ -654,7 +789,7 @@ function playerOnData(d){
       const shown = Date.now(), end = shown + d.left;
       every(()=>{ const el=document.getElementById('ptm'); if(el) el.textContent=Math.max(0,Math.ceil((end-Date.now())/1000)); }, 250);
       document.querySelectorAll('.pgrid .opt').forEach(b => b.onclick = () => {
-        P.conn.send({t:'ans', i:d.i, c:+b.dataset.c});
+        P.send({t:'ans', i:d.i, c:+b.dataset.c});
         if (navigator.vibrate) navigator.vibrate(30);
         playerLocked(null, KEYS[+b.dataset.c]);
       });
@@ -715,7 +850,7 @@ function soloSetup(){
     </div>
   </div>`;
   bBack.onclick = () => home();
-  bGo.onclick = () => { const o=readOptions(); S = {deck:buildDeck(o.count,o.shuf,o.time), idx:-1, score:0, streak:0, right:0, timeMs:0, best:null}; soloNext(); };
+  bGo.onclick = () => { const o=readOptions(); S = {deck:buildDeck(o.count,o.time), idx:-1, score:0, streak:0, right:0, timeMs:0, best:null}; soloNext(); };
 }
 function soloTop(){ return `<div class="top"><span class="chip">ข้อ ${S.idx+1} / ${S.deck.length}</span>${LOGO_SM}<span class="chip">${S.score} คะแนน${S.streak>=2?' · ถูกติด '+S.streak:''}</span></div>`; }
 function soloNext(){
