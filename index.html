@@ -194,13 +194,19 @@ function optHTML(a, i, tag='div', extra=''){
 }
 // ชุดคำถาม: สุ่มใหม่ทุกครั้งที่สร้างห้อง/เล่นอีกรอบ ทั้งลำดับคำถามและตำแหน่งคำตอบ
 // และเลือกคำที่ไม่ได้เล่นนานที่สุดก่อน (จำในเครื่องนี้) วนให้ครบทุกคำก่อนจะซ้ำ
-const SEEN_KEY = 'sq-seen', LAYOUT_KEY = 'sq-layout';
+const SEEN_KEY = 'sq-seen', LAYOUT_KEY = 'sq-layout', ORDER_KEY = 'sq-order';
 function buildDeck(count, time){
   let seen = {};
   try{ seen = JSON.parse(localStorage.getItem(SEEN_KEY)||'{}') || {}; }catch(e){}
   if (Object.values(seen).some(n => n >= 1e9)) seen = {};   // ค่าแบบเวลาจากเวอร์ชันก่อน: เริ่มนับใหม่
   const pool = shuffle(QUESTIONS).sort((a,b) => (seen[a.q]||0) - (seen[b.q]||0));
-  const picked = shuffle(pool.slice(0, count));
+  // ลำดับข้อ: ไม่ให้ข้อไหนอยู่ตำแหน่งเดิมเหมือนรอบก่อน
+  let lastOrder = [];
+  try{ lastOrder = JSON.parse(localStorage.getItem(ORDER_KEY)||'[]') || []; }catch(e){}
+  const chosen = pool.slice(0, count);
+  let picked = shuffle(chosen);
+  for (let k = 0; k < 200 && picked.some((q,i) => lastOrder[i] === q.q); k++) picked = shuffle(chosen);
+  try{ localStorage.setItem(ORDER_KEY, JSON.stringify(picked.map(q => q.q))); }catch(e){}
   // ลำดับการเล่นเป็นตัวนับที่เพิ่มขึ้นเรื่อยๆ (ไม่ใช้นาฬิกา จะได้ไม่ชนกันเมื่อสร้างห้องติดๆ กัน)
   let top = Math.max(0, ...Object.values(seen).map(Number));
   picked.forEach(q => seen[q.q] = ++top);
