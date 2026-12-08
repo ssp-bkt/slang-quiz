@@ -194,7 +194,7 @@ function optHTML(a, i, tag='div', extra=''){
 }
 // ชุดคำถาม: สุ่มใหม่ทุกครั้งที่สร้างห้อง/เล่นอีกรอบ ทั้งลำดับคำถามและตำแหน่งคำตอบ
 // และเลือกคำที่ไม่ได้เล่นนานที่สุดก่อน (จำในเครื่องนี้) วนให้ครบทุกคำก่อนจะซ้ำ
-const SEEN_KEY = 'sq-seen';
+const SEEN_KEY = 'sq-seen', LAYOUT_KEY = 'sq-layout';
 function buildDeck(count, time){
   let seen = {};
   try{ seen = JSON.parse(localStorage.getItem(SEEN_KEY)||'{}') || {}; }catch(e){}
@@ -205,10 +205,18 @@ function buildDeck(count, time){
   let top = Math.max(0, ...Object.values(seen).map(Number));
   picked.forEach(q => seen[q.q] = ++top);
   try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){}
-  return picked.map(q => {
-    const order = shuffle([0,1,2,3]);
+  // ช้อยส์ต้องไม่เรียงเหมือนครั้งก่อนที่เจอข้อนี้ และคำตอบที่ถูกต้องย้ายช่องด้วย
+  let lay = {};
+  try{ lay = JSON.parse(localStorage.getItem(LAYOUT_KEY)||'{}') || {}; }catch(e){}
+  const deck = picked.map(q => {
+    const prev = lay[q.q];
+    let order = shuffle([0,1,2,3]);
+    for (let k = 0; prev && k < 30 && (order.join('') === prev || order.indexOf(q.c) === prev.indexOf(String(q.c))); k++) order = shuffle([0,1,2,3]);
+    lay[q.q] = order.join('');
     return { q:q.q, a: order.map(i=>q.a[i]), c: order.indexOf(q.c), t: time || q.t };
   });
+  try{ localStorage.setItem(LAYOUT_KEY, JSON.stringify(lay)); }catch(e){}
+  return deck;
 }
 /* --- เสียงสั้นๆ (WebAudio) --- */
 let actx=null;
