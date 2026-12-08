@@ -198,10 +198,12 @@ const SEEN_KEY = 'sq-seen';
 function buildDeck(count, time){
   let seen = {};
   try{ seen = JSON.parse(localStorage.getItem(SEEN_KEY)||'{}') || {}; }catch(e){}
+  if (Object.values(seen).some(n => n >= 1e9)) seen = {};   // ค่าแบบเวลาจากเวอร์ชันก่อน: เริ่มนับใหม่
   const pool = shuffle(QUESTIONS).sort((a,b) => (seen[a.q]||0) - (seen[b.q]||0));
   const picked = shuffle(pool.slice(0, count));
-  const now = Date.now();
-  picked.forEach((q,i) => seen[q.q] = now + i);
+  // ลำดับการเล่นเป็นตัวนับที่เพิ่มขึ้นเรื่อยๆ (ไม่ใช้นาฬิกา จะได้ไม่ชนกันเมื่อสร้างห้องติดๆ กัน)
+  let top = Math.max(0, ...Object.values(seen).map(Number));
+  picked.forEach(q => seen[q.q] = ++top);
   try{ localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }catch(e){}
   return picked.map(q => {
     const order = shuffle([0,1,2,3]);
