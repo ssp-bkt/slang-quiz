@@ -536,7 +536,7 @@ function hostAsk(){
 }
 const alive = p => !!(p.conn && p.conn.open && Date.now() - (p.conn._seen||0) < 12000);
 function hostUpdateCount(){
-  const el = document.getElementById('cnt'); if (!el) return;
+  const el = document.getElementById('cnt'); if (!el || H.allIn) return;
   const all = [...H.players.values()];
   // นับเฉพาะคนที่เครื่องยังส่งสัญญาณมา (มือถือที่ล็อกจอ/หลุดไป จะไม่ทำให้ต้องรอจนหมดเวลา)
   const online = all.filter(alive);
