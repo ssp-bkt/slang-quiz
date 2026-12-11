@@ -50,6 +50,16 @@ input,select{font-family:inherit;color:var(--ink)}
 .btn:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
 .btn.lime{background:var(--o0)} .btn.sky{background:var(--o2)} .btn.pink{background:var(--o1)} .btn.ink{background:var(--ink);color:#fff}
 .btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--muted);font-size:15px;padding:6px}
+/* ปุ่มข้ามไปเฉลย: เด้งขึ้นมาหลังคำถามขึ้น แล้วสะกิดเบาๆ เป็นระยะให้โฮสต์เห็นว่ากดข้ามได้ */
+.skip{flex:none;display:flex;align-items:center;gap:12px;text-align:left;background:var(--ink);color:#fff;border:3px solid var(--ink);border-radius:999px;padding:10px 12px 10px 22px;font-size:21px;font-weight:600;line-height:1.15;box-shadow:5px 5px 0 var(--o1);cursor:pointer;
+  animation:skipIn .55s cubic-bezier(.3,1.7,.5,1) 1.2s both, skipNudge 3s ease-in-out 2.5s infinite}
+.skip small{display:block;font-size:13px;font-weight:400;opacity:.75}
+.skip .arr{width:40px;height:40px;border-radius:50%;background:var(--o0);color:var(--ink);display:grid;place-items:center;font-size:22px;border:2px solid #fff}
+.skip:hover{box-shadow:7px 7px 0 var(--o1)}
+.skip:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--o1);animation:none}
+@keyframes skipIn{from{transform:translateY(60px) scale(.5);opacity:0}}
+@keyframes skipNudge{0%,78%,100%{transform:none}84%{transform:rotate(-4deg) scale(1.07)}90%{transform:rotate(3deg) scale(1.07)}}
+@media (max-width:700px){.tline{flex-wrap:wrap}.skip{font-size:17px;padding:8px 10px 8px 16px}.skip .arr{width:32px;height:32px;font-size:18px}}
 .btn[disabled]{opacity:.45;pointer-events:none}
 .opts-row{display:flex;gap:10px;align-items:center;justify-content:space-between}
 .opts-row label{font-size:15px;color:var(--muted)}
@@ -404,6 +414,8 @@ function hostOnConn(conn){
 }
 function hostHandle(conn, d){
     if (!d || !H) return;
+    conn._seen = Date.now();
+    if (d.t === 'hb') return;
     if (d.t === 'join'){
       const name = String(d.name||'').trim().slice(0,16);
       if (!name) return conn.send({t:'err', msg:'กรุณาใส่ชื่อ'});
@@ -503,12 +515,13 @@ function hostAsk(){
   $app.innerHTML = `${hostTop()}
   <div class="qwrap">
     <div class="card qcard"><span class="sticker">ข้อ ${H.idx+1}</span><div class="qtext">${esc(q.q)}</div></div>
-    <div class="tline"><div class="tnum" id="tm">${q.t}</div><div class="tbar" id="tb"><i id="tf"></i></div><span class="chip" id="cnt">ตอบแล้ว 0</span></div>
+    <div class="tline"><div class="tnum" id="tm">${q.t}</div><div class="tbar" id="tb"><i id="tf"></i></div><span class="chip" id="cnt">ตอบแล้ว 0</span>
+      <button class="skip" id="bSkip"><span>ข้ามไปเฉลย<small>ไม่ต้องรอหมดเวลา</small></span><span class="arr">▸</span></button></div>
     <div class="grid">${q.a.map((a,i)=>optHTML(a,i)).join('')}</div>
-    <div style="text-align:right;margin-top:auto"><button class="btn ghost" id="bSkip">ข้ามเวลา</button></div>
   </div>`;
   bSkip.onclick = hostReveal;
-  let lastSec = q.t;
+  let lastSec = q.t, lastChk = q.t;
+  H.allIn = false;
   every(() => {
     const leftMs = q.t*1000 - (Date.now()-H.qStart);
     const left = Math.ceil(leftMs/1000);
@@ -517,16 +530,20 @@ function hostAsk(){
     tf.style.width = Math.max(0, leftMs/(q.t*10)) + '%';
     tm.classList.toggle('low', left<=5); tb.classList.toggle('low', left<=5);
     if (leftMs <= 0) hostReveal();
+    else if (left !== lastChk){ lastChk = left; hostUpdateCount(); }
   }, 100);
   hostUpdateCount();
 }
+const alive = p => !!(p.conn && p.conn.open && Date.now() - (p.conn._seen||0) < 12000);
 function hostUpdateCount(){
   const el = document.getElementById('cnt'); if (!el) return;
   const all = [...H.players.values()];
-  const online = all.filter(p=>p.conn && p.conn.open);
+  // นับเฉพาะคนที่เครื่องยังส่งสัญญาณมา (มือถือที่ล็อกจอ/หลุดไป จะไม่ทำให้ต้องรอจนหมดเวลา)
+  const online = all.filter(alive);
   const n = all.filter(p=>p.ans).length;
-  el.textContent = `ตอบแล้ว ${n}/${online.length}`;
-  if (H.phase==='ans' && online.length && online.every(p=>p.ans)) later(hostReveal, 400);
+  const total = all.filter(p => p.ans || alive(p)).length;
+  el.textContent = `ตอบแล้ว ${n}/${total}`;
+  if (H.phase==='ans' && !H.allIn && n && online.every(p=>p.ans)){ H.allIn = true; el.textContent = 'ตอบครบแล้ว!'; later(hostReveal, 700); }
 }
 
 // คะแนนมากกว่าชนะ ถ้าเท่ากัน คนที่ใช้เวลารวม (ข้อที่ตอบถูก) น้อยกว่าชนะ
@@ -699,6 +716,8 @@ function playerConnect(pin, name){
   const status = t => { const b = document.getElementById('bEnter'); if (b && P===me && !me.joined) b.textContent = t; };
   const giveUp = m => { if (P!==me) return; playerClose(); P=null; playerJoin(pin, m); };
   const lost = () => { if (P===me && me.joined) playerLost(); };
+  // ส่งสัญญาณทุก 4 วิ ให้โฮสต์รู้ว่ายังอยู่ (ใช้ตัดสินว่าทุกคนตอบครบหรือยัง)
+  const hb = setInterval(() => { if (P!==me) return clearInterval(hb); if (me.joined) try{ me.send({t:'hb'}); }catch(e){} }, 4000);
 
   // ทางสำรอง: ลองเซิร์ฟเวอร์ MQTT ทีละตัว ห้องต้องตอบภายใน 8 วิ ไม่งั้นลองตัวถัดไป
   let relayStarted = false;
